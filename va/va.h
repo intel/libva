@@ -1837,6 +1837,26 @@ typedef struct _VASurfaceAttribExternalBuffers {
 /** \brief Surface used for export to third-party APIs, e.g. via
  *  vaExportSurfaceHandle(). */
 #define VA_SURFACE_ATTRIB_USAGE_HINT_EXPORT     0x00000020
+/** \brief The application promises to use the surface only within
+ *  the VA driver and not to share it with external components (e.g.
+ *  compute, display) or export it via vaExportSurfaceHandle().
+ *
+ *  The driver may use a memory layout that is not shareable outside of
+ *  the VA driver.
+ *
+ *  Applications must set this flag only when driver support is known.
+ *  Older drivers are not required to ignore unknown usage-hint bits.
+ *  Successful surface creation alone does not indicate that this
+ *  flag was recognized or honored.
+ *
+ *  Drivers supporting this flag must reject its combination with
+ *  VA_SURFACE_ATTRIB_USAGE_HINT_DISPLAY or
+ *  VA_SURFACE_ATTRIB_USAGE_HINT_EXPORT with
+ *  VA_STATUS_ERROR_INVALID_PARAMETER from vaCreateSurfaces().
+ *  Such drivers must return VA_STATUS_ERROR_INVALID_SURFACE when
+ *  exporting a surface created with this flag, including DMA-BUF export.
+ */
+#define VA_SURFACE_ATTRIB_USAGE_HINT_VA_INTERNAL 0x00000040
 
 /**@}*/
 
@@ -4184,7 +4204,9 @@ vaReleaseBufferHandle(VADisplay dpy, VABufferID buf_id);
  * - VA_STATUS_ERROR_UNIMPLEMENTED:  The driver does not implement
  *     this interface.
  * - VA_STATUS_ERROR_INVALID_SURFACE:  The surface is not valid, or
- *     the surface is not exportable in the specified way.
+ *     the surface is not exportable in the specified way (e.g. it was
+ *     created with VA_SURFACE_ATTRIB_USAGE_HINT_VA_INTERNAL on a driver
+ *     supporting that flag).
  * - VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE:  The driver does not
  *     support exporting surfaces to the specified memory type.
  */
