@@ -26,6 +26,8 @@ API options are solely considered as a stable interface. Any debug parameters, e
 ## Install all required common packages: 
 ```
 sudo apt-get install git cmake pkg-config meson libdrm-dev automake libtool
+# openSUSE
+sudo zypper install git cmake pkg-config meson libdrm-devel automake libtool
 ```
 
 Take latest libva version:
