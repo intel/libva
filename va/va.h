@@ -1716,8 +1716,21 @@ typedef enum {
      * stated, the common VASurfaceAttribExternalBuffers should be used.
      */
     VASurfaceAttribExternalBufferDescriptor,
-    /** \brief Surface usage hint, gives the driver a hint of intended usage
-     *  to optimize allocation (e.g. tiling) (int, read/write). */
+    /** \brief Surface usage hints expressed as a bit mask
+     *  (int, read/write).
+     *
+     * Usage hints describe the application's intended use of the surface
+     * and allow the driver to optimize allocation (e.g. tiling). Drivers
+     * may ignore unsupported usage-hint bits. Applications must not assume
+     * that every supplied bit is supported or honored.
+     *
+     * When queried through vaQuerySurfaceAttributes(), the value is a bit
+     * mask of supported usage hints. Support for individual bits does not
+     * imply that every combination of those bits is valid.
+     *
+     * Individual usage hints may define additional application promises
+     * or restrictions on valid combinations.
+     */
     VASurfaceAttribUsageHint,
     /** \brief List of possible DRM format modifiers (pointer, write).
      *
