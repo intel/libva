@@ -1740,10 +1740,12 @@ typedef enum {
      *
      * See the VA_SURFACE_ALLOCATION_POLICY_* values. When queried through
      * vaQuerySurfaceAttributes(), the value is a bitmask of supported
-     * policies and the flags include VA_SURFACE_ATTRIB_GETTABLE and
+     * non-default policies and the flags include VA_SURFACE_ATTRIB_GETTABLE and
      * VA_SURFACE_ATTRIB_SETTABLE. When passed to vaCreateSurfaces(), the
      * value must select exactly one supported policy, not a combination.
-     * Omitting this attribute is equivalent to selecting DEFAULT.
+     * DEFAULT is always supported and has no bit in the query result. A query
+     * value of zero indicates that only DEFAULT is supported. Omitting this
+     * attribute is equivalent to selecting DEFAULT.
      *
      * This is a mandatory allocation requirement, not a usage hint. A driver
      * must return VA_STATUS_ERROR_ATTR_NOT_SUPPORTED for an unsupported
@@ -1774,7 +1776,8 @@ typedef struct _VASurfaceAttrib {
 
 /**
  * @name VASurfaceAttribAllocationPolicy values
- * Query results contain a bitmask; creation requests select exactly one value.
+ * Query results contain a bitmask of supported non-default policies; creation
+ * requests select DEFAULT (zero) or exactly one supported non-default value.
  * These policies cover the backing storage of the created surfaces, not other
  * VABuffer allocations or separate driver-internal codec resources.
  *
@@ -1791,7 +1794,7 @@ typedef struct _VASurfaceAttrib {
  * @{
  */
 /** \brief Use the driver's default allocation and initialization behavior. */
-#define VA_SURFACE_ALLOCATION_POLICY_DEFAULT          0x00000001
+#define VA_SURFACE_ALLOCATION_POLICY_DEFAULT          0x00000000
 /**
  * \brief Allocate new kernel buffer objects instead of reusing cached objects.
  *
@@ -1804,7 +1807,7 @@ typedef struct _VASurfaceAttrib {
  * itself specify zero initialization. An application needing initialized
  * contents should select ZERO_INITIALIZED instead.
  */
-#define VA_SURFACE_ALLOCATION_POLICY_NO_BO_REUSE      0x00000002
+#define VA_SURFACE_ALLOCATION_POLICY_NO_BO_REUSE      0x00000001
 /**
  * \brief Initialize newly created surface backing storage to zero.
  *
@@ -1823,7 +1826,7 @@ typedef struct _VASurfaceAttrib {
  * does not clear data written since creation. It also does not require
  * clearing the allocation when the surface is destroyed.
  */
-#define VA_SURFACE_ALLOCATION_POLICY_ZERO_INITIALIZED 0x00000004
+#define VA_SURFACE_ALLOCATION_POLICY_ZERO_INITIALIZED 0x00000002
 /** @} */
 
 /**
