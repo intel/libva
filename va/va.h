@@ -1735,6 +1735,29 @@ typedef enum {
      * surface_width and surface_height.
      */
     VASurfaceAttribAlignmentSize,
+    /**
+     * \brief Surface allocation policy (int, read/write).
+     *
+     * See the VA_SURFACE_ALLOCATION_POLICY_* values. When queried through
+     * vaQuerySurfaceAttributes(), the value is a bitmask of supported
+     * policies and the flags include VA_SURFACE_ATTRIB_GETTABLE and
+     * VA_SURFACE_ATTRIB_SETTABLE. When passed to vaCreateSurfaces(), the
+     * value must select exactly one supported policy, not a combination.
+     * Omitting this attribute is equivalent to selecting DEFAULT.
+     *
+     * This is a mandatory allocation requirement, not a usage hint. A driver
+     * must return VA_STATUS_ERROR_ATTR_NOT_SUPPORTED for an unsupported
+     * policy and must not silently fall back to DEFAULT. Invalid values or
+     * multiple instances of this attribute return
+     * VA_STATUS_ERROR_INVALID_PARAMETER.
+     *
+     * Non-default policies apply only to driver-allocated surfaces using
+     * VA_SURFACE_ATTRIB_MEM_TYPE_VA. Requesting a non-default policy when
+     * importing external memory returns VA_STATUS_ERROR_INVALID_PARAMETER.
+     * Applications must query support before requesting a non-default
+     * policy; drivers predating this attribute may ignore unknown attributes.
+     */
+    VASurfaceAttribAllocationPolicy,
     /** \brief Number of surface attributes. */
     VASurfaceAttribCount
 } VASurfaceAttribType;
@@ -1748,6 +1771,60 @@ typedef struct _VASurfaceAttrib {
     /** \brief Value. See "Surface attribute types" for the expected types. */
     VAGenericValue      value;
 } VASurfaceAttrib;
+
+/**
+ * @name VASurfaceAttribAllocationPolicy values
+ * Query results contain a bitmask; creation requests select exactly one value.
+ * These policies cover the backing storage of the created surfaces, not other
+ * VABuffer allocations or separate driver-internal codec resources.
+ *
+ * For example, after querying and checking support for ZERO_INITIALIZED:
+ * \code
+ * VASurfaceAttrib policy = {0};
+ * policy.type = VASurfaceAttribAllocationPolicy;
+ * policy.flags = VA_SURFACE_ATTRIB_SETTABLE;
+ * policy.value.type = VAGenericValueTypeInteger;
+ * policy.value.value.i = VA_SURFACE_ALLOCATION_POLICY_ZERO_INITIALIZED;
+ * status = vaCreateSurfaces(dpy, VA_RT_FORMAT_YUV420, width, height,
+ *                          surfaces, num_surfaces, &policy, 1);
+ * \endcode
+ * @{
+ */
+/** \brief Use the driver's default allocation and initialization behavior. */
+#define VA_SURFACE_ALLOCATION_POLICY_DEFAULT          0x00000001
+/**
+ * \brief Allocate new kernel buffer objects instead of reusing cached objects.
+ *
+ * The driver must not satisfy the allocation from a user-space BO cache or
+ * suballocate it from an existing BO. When the surface is destroyed, its BOs
+ * must not enter a user-space reuse cache. Shared/exported references may keep
+ * the BOs alive until those references are released.
+ *
+ * This policy does not prohibit kernel reuse of physical memory and does not
+ * itself specify zero initialization. An application needing initialized
+ * contents should select ZERO_INITIALIZED instead.
+ */
+#define VA_SURFACE_ALLOCATION_POLICY_NO_BO_REUSE      0x00000002
+/**
+ * \brief Initialize newly created surface backing storage to zero.
+ *
+ * All image planes and allocated pitch/height padding must be initialized to
+ * zero. Auxiliary compression metadata must be initialized consistently so
+ * that reading the surface yields zero data. Zero data does not necessarily
+ * represent a black image in the selected pixel format.
+ *
+ * The driver may reuse BOs if it reinitializes their contents, or rely on
+ * kernel initialization of newly allocated BOs. Initialization may execute
+ * asynchronously, but the driver must synchronize subsequent CPU and GPU
+ * accesses, including exported-buffer access through the applicable buffer
+ * sharing synchronization, with its completion.
+ *
+ * The guarantee applies on creation only. Repeated use of the same surface
+ * does not clear data written since creation. It also does not require
+ * clearing the allocation when the surface is destroyed.
+ */
+#define VA_SURFACE_ALLOCATION_POLICY_ZERO_INITIALIZED 0x00000004
+/** @} */
 
 /**
  * @name VASurfaceAttribMemoryType values in bit fields.
