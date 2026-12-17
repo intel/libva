@@ -1735,6 +1735,32 @@ typedef enum {
      * surface_width and surface_height.
      */
     VASurfaceAttribAlignmentSize,
+    /**
+     * \brief Surface allocation policy expressed as a bitmask (int, read/write).
+     *
+     * See the VA_SURFACE_ALLOCATION_POLICY_* values. When queried through
+     * vaQuerySurfaceAttributes(), the value is a bitmask of supported policy
+     * bits and the flags include VA_SURFACE_ATTRIB_GETTABLE and
+     * VA_SURFACE_ATTRIB_SETTABLE. When passed to vaCreateSurfaces(), the value
+     * specifies the requested policy bits. DEFAULT is always supported and
+     * has no bit in the query result. A query value of zero indicates that
+     * only DEFAULT is supported. Omitting this attribute is equivalent to
+     * selecting DEFAULT.
+     *
+     * This is a mandatory allocation requirement. Drivers supporting this
+     * attribute must return VA_STATUS_ERROR_ATTR_NOT_SUPPORTED for
+     * unrecognized or unsupported policy bits and must not silently fall back
+     * to DEFAULT. An incorrect value type or multiple instances of this
+     * attribute return VA_STATUS_ERROR_INVALID_PARAMETER.
+     *
+     * Non-default policies apply only to driver-allocated surfaces using
+     * VA_SURFACE_ATTRIB_MEM_TYPE_VA. Requesting a non-default policy when
+     * importing external memory returns VA_STATUS_ERROR_INVALID_PARAMETER.
+     * Applications must query support before requesting a non-default
+     * policy; drivers predating this attribute may ignore unknown attributes.
+     * An absent query attribute does not establish support for any policy bit.
+     */
+    VASurfaceAttribAllocationPolicy,
     /** \brief Number of surface attributes. */
     VASurfaceAttribCount
 } VASurfaceAttribType;
@@ -1748,6 +1774,43 @@ typedef struct _VASurfaceAttrib {
     /** \brief Value. See "Surface attribute types" for the expected types. */
     VAGenericValue      value;
 } VASurfaceAttrib;
+
+/**
+ * @name VASurfaceAttribAllocationPolicy values
+ * Query results contain a bitmask of supported policies; creation requests
+ * specify DEFAULT (zero) or supported policy bits.
+ *
+ * For example, after querying and checking support for VA_INTERNAL:
+ * \code
+ * VASurfaceAttrib policy;
+ * policy.type = VASurfaceAttribAllocationPolicy;
+ * policy.flags = VA_SURFACE_ATTRIB_SETTABLE;
+ * policy.value.type = VAGenericValueTypeInteger;
+ * policy.value.value.i = VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL;
+ * status = vaCreateSurfaces(dpy, VA_RT_FORMAT_YUV420, width, height,
+ *                          surfaces, num_surfaces, &policy, 1);
+ * \endcode
+ * @{
+ */
+/** \brief Use the driver's default allocation behavior. */
+#define VA_SURFACE_ALLOCATION_POLICY_DEFAULT     0x00000000
+/**
+ * \brief The application promises to use the surface only within the VA
+ * driver and not to share it with external components (e.g. compute, display)
+ * or export it via vaExportSurfaceHandle().
+ *
+ * The driver may use a memory layout that is not shareable outside of the
+ * VA driver. Successful surface creation alone does not establish support
+ * for this policy; applications must query support before requesting it.
+ *
+ * Drivers supporting this policy must reject its combination with
+ * VA_SURFACE_ATTRIB_USAGE_HINT_DISPLAY or VA_SURFACE_ATTRIB_USAGE_HINT_EXPORT
+ * with VA_STATUS_ERROR_INVALID_PARAMETER from vaCreateSurfaces(). They must
+ * return VA_STATUS_ERROR_INVALID_SURFACE when exporting a surface created
+ * with this policy, including DMA-BUF export.
+ */
+#define VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL 0x00000001
+/** @} */
 
 /**
  * @name VASurfaceAttribMemoryType values in bit fields.
@@ -4196,7 +4259,9 @@ vaReleaseBufferHandle(VADisplay dpy, VABufferID buf_id);
  * - VA_STATUS_ERROR_UNIMPLEMENTED:  The driver does not implement
  *     this interface.
  * - VA_STATUS_ERROR_INVALID_SURFACE:  The surface is not valid, or
- *     the surface is not exportable in the specified way.
+ *     the surface is not exportable in the specified way (e.g. it was
+ *     created with VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL on a driver
+ *     supporting that policy).
  * - VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE:  The driver does not
  *     support exporting surfaces to the specified memory type.
  */
