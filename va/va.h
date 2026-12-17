@@ -1735,6 +1735,33 @@ typedef enum {
      * surface_width and surface_height.
      */
     VASurfaceAttribAlignmentSize,
+    /**
+     * \brief Surface allocation policy expressed as a bitmask (int, read/write).
+     *
+     * See the VA_SURFACE_ALLOCATION_POLICY_* values. When queried through
+     * vaQuerySurfaceAttributes(), the value is a bitmask of supported policy
+     * bits and the flags include VA_SURFACE_ATTRIB_GETTABLE and
+     * VA_SURFACE_ATTRIB_SETTABLE. When passed to vaCreateSurfaces(), the value
+     * specifies the requested policy bits. DEFAULT is always supported and
+     * has no bit in the query result. A query value of zero indicates that
+     * only DEFAULT is supported. Omitting this attribute is equivalent to
+     * selecting DEFAULT.
+     *
+     * This is a mandatory allocation requirement and takes precedence over
+     * conflicting usage hints. Drivers supporting this attribute must return
+     * VA_STATUS_ERROR_ATTR_NOT_SUPPORTED for
+     * unrecognized or unsupported policy bits and must not silently fall back
+     * to DEFAULT. An incorrect value type or multiple instances of this
+     * attribute return VA_STATUS_ERROR_INVALID_PARAMETER.
+     *
+     * Non-default policies apply only to driver-allocated surfaces using
+     * VA_SURFACE_ATTRIB_MEM_TYPE_VA. Requesting a non-default policy when
+     * importing external memory returns VA_STATUS_ERROR_INVALID_PARAMETER.
+     * Applications must query support before requesting a non-default
+     * policy; drivers predating this attribute may ignore unknown attributes.
+     * An absent query attribute does not establish support for any policy bit.
+     */
+    VASurfaceAttribAllocationPolicy,
     /** \brief Number of surface attributes. */
     VASurfaceAttribCount
 } VASurfaceAttribType;
@@ -1748,6 +1775,59 @@ typedef struct _VASurfaceAttrib {
     /** \brief Value. See "Surface attribute types" for the expected types. */
     VAGenericValue      value;
 } VASurfaceAttrib;
+
+/**
+ * @name VASurfaceAttribAllocationPolicy values
+ * Query results contain a bitmask of supported policies; creation requests
+ * specify DEFAULT (zero) or supported policy bits.
+ *
+ * For example, after querying and checking support for VA_INTERNAL:
+ * \code
+ * VASurfaceAttrib policy;
+ * policy.type = VASurfaceAttribAllocationPolicy;
+ * policy.flags = VA_SURFACE_ATTRIB_SETTABLE;
+ * policy.value.type = VAGenericValueTypeInteger;
+ * policy.value.value.i = VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL;
+ * status = vaCreateSurfaces(dpy, VA_RT_FORMAT_YUV420, width, height,
+ *                          surfaces, num_surfaces, &policy, 1);
+ * \endcode
+ * @{
+ */
+/** \brief Use the driver's default allocation behavior. */
+#define VA_SURFACE_ALLOCATION_POLICY_DEFAULT     0x00000000
+/**
+ * \brief The application promises to keep the surface's backing storage
+ * within libva and its backend driver and not to share that storage with
+ * other components (e.g. compute or display APIs).
+ *
+ * The driver may use a memory layout that is not shareable outside of libva
+ * and its backend driver. Successful surface creation alone does not
+ * establish support for this policy; applications must query support before
+ * requesting it.
+ *
+ * Applications may access the pixels through vaGetImage(), vaDeriveImage(),
+ * and vaMapBuffer()/vaMapBuffer2(), and may copy them through vaPutImage(),
+ * video processing, or vaCopy(), subject to the usual format, capability,
+ * and synchronization requirements of those operations. A derived image
+ * sharing the surface's backing storage remains subject to the sharing
+ * restriction. Copying pixels to an image, surface, or buffer with independent
+ * backing storage does not propagate this policy; the destination may be
+ * exported according to its own allocation policy and export capabilities.
+ *
+ * This mandatory allocation policy takes precedence over usage hints.
+ * When it is requested, drivers supporting this policy must ignore
+ * VA_SURFACE_ATTRIB_USAGE_HINT_DISPLAY and VA_SURFACE_ATTRIB_USAGE_HINT_EXPORT
+ * if supplied, and must not reject vaCreateSurfaces() solely because either
+ * hint is present.
+ * vaExportSurfaceHandle() must return VA_STATUS_ERROR_INVALID_SURFACE for a
+ * surface created with this policy, including DMA-BUF export.
+ * vaAcquireBufferHandle() must return VA_STATUS_ERROR_INVALID_BUFFER for any
+ * buffer sharing that surface's backing storage, including the image buffer
+ * returned by vaDeriveImage(). Neither call may return an external handle to
+ * that storage.
+ */
+#define VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL 0x00000001
+/** @} */
 
 /**
  * @name VASurfaceAttribMemoryType values in bit fields.
@@ -4072,6 +4152,12 @@ typedef struct {
  * surface, then this function acts as if vaSyncSurface() on the
  * parent surface was called first.
  *
+ * On drivers supporting VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL, this
+ * function must return VA_STATUS_ERROR_INVALID_BUFFER without exporting a
+ * handle if the buffer shares backing storage with a surface created with
+ * that policy. This includes an image buffer returned by vaDeriveImage().
+ * Mapping such a buffer for CPU access remains allowed.
+ *
  * The \ref VABufferInfo argument shall be zero'ed on input. On
  * successful output, the data structure is filled in with all the
  * necessary buffer level implementation details like handle, type,
@@ -4096,7 +4182,10 @@ typedef struct {
  * - \ref VA_STATUS_ERROR_UNIMPLEMENTED: the VA driver implementation
  *   does not support this interface
  * - \ref VA_STATUS_ERROR_INVALID_DISPLAY: an invalid display was supplied
- * - \ref VA_STATUS_ERROR_INVALID_BUFFER: an invalid buffer was supplied
+ * - \ref VA_STATUS_ERROR_INVALID_BUFFER: an invalid buffer was supplied, or
+ *   the buffer shares backing storage with a surface created with
+ *   VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL on a driver supporting that
+ *   policy
  * - \ref VA_STATUS_ERROR_UNSUPPORTED_BUFFERTYPE: the implementation
  *   does not support exporting buffers of the specified type
  * - \ref VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE: none of the requested
@@ -4196,7 +4285,9 @@ vaReleaseBufferHandle(VADisplay dpy, VABufferID buf_id);
  * - VA_STATUS_ERROR_UNIMPLEMENTED:  The driver does not implement
  *     this interface.
  * - VA_STATUS_ERROR_INVALID_SURFACE:  The surface is not valid, or
- *     the surface is not exportable in the specified way.
+ *     the surface is not exportable in the specified way (e.g. it was
+ *     created with VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL on a driver
+ *     supporting that policy).
  * - VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE:  The driver does not
  *     support exporting surfaces to the specified memory type.
  */
@@ -4892,6 +4983,11 @@ VAStatus vaPutImage(
  * Implementations should only return success when the resulting image buffer
  * would be useable with vaMap/Unmap.
  *
+ * VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL does not prohibit deriving an
+ * image or mapping its buffer for CPU access. If the image buffer shares the
+ * surface's backing storage, vaAcquireBufferHandle() must reject it with
+ * VA_STATUS_ERROR_INVALID_BUFFER on a driver supporting that policy.
+ *
  * When directly accessing a surface special care must be taken to insure
  * proper synchronization with the graphics hardware. Clients should call
  * vaQuerySurfaceStatus to insure that a surface is not the target of concurrent
@@ -5432,6 +5528,11 @@ typedef union _VACopyOption {
  * Copies specified object (surface or buffer). If non-blocking copy
  * is requested (VA_COPY_NONBLOCK), then need vaSyncBuffer or vaSyncSurface/vaSyncSurface2
  * to sync the destination object.
+ *
+ * VA_SURFACE_ALLOCATION_POLICY_VA_INTERNAL does not prohibit copying pixels.
+ * When the destination has independent backing storage, it does not inherit
+ * the source's allocation policy and may be exported according to its own
+ * allocation policy and export capabilities.
  *
  * @param[in] dpy               the VA display
  * @param[in] dst               Destination object to copy to
